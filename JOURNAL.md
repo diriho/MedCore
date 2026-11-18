@@ -1,5 +1,71 @@
 # JOURNAL — MedCore
 
+## 2026-11-07: Strip the generated UI layer back to working parts #decision #frontend
+
+A review found the frontend was a Figma Make scaffold under a cream-and-serif theme, and several parts of it misled the user. The doctor dashboard's "AI Flags" tile always showed 3 because it counted a fixed array of sentences. The doctor's name and hospital were hard-coded. The AI assistant replayed canned text about one patient, whatever patient was selected. The admin "interoperability" card printed made-up healthy statuses, the "ministry readiness" figure was 98 or 86, and nine buttons, Sign Out in the sidebar among them, had no handler.
+
+What changed:
+
+- Removed `App.tsx`, `AIPanel`, `Header`, `PatientDirectory`, `ClinicalTimeline` and 43 unused shadcn files. None were mounted. That left 48 dependencies with no importer (MUI, Emotion, Radix and others), and they are gone. `react-is` is now a direct dependency, because recharts needs it and MUI used to hoist it.
+- Colors now come from tokens in `theme.css`. The background is the PRD's `#F8F9FB`. The forest green stays as the brand color. The PRD asks for teal `#1D9E75`, but white text on it is 3.4:1, so the darker green stays. Muted text is `#42484e`, because the axe suite in CI enforces 7:1.
+- Dropped the PRD's "teal for patient actions, purple for clinical tools, amber for AI" scheme. In practice it gave the app a legend nobody needed and random violet accents.
+- Dashboards show real counts only. Follow-ups with a count of zero are hidden, and referrals are filtered by `pending` status on both the API path and the mock path.
+- The AI assistant calls `/ai/chat`. It falls back to stored sample answers only when the server is unreachable, and it says so. Replies are HTML-escaped before the markdown replacements.
+- The CSV exports on Reports, Audit log and Inventory work through `lib/csv.ts`. Book appointment, Register patient, New referral, Add staff and Scan QR were removed rather than left as dead buttons. Each needs a real form before it comes back.
+- `ui-guardrails.test.ts` replaces the theme test that pinned the old classes. It fails on eyebrow tracking, pulsing dots, left rails, middle dots, gradients, hard-coded hex classes and buttons without a handler.
+
+## 2026-11-06: Add OpenGraph and Twitter card metadata #decision
+
+`index.html` had only a title, so links to the public demo unfurled bare. It now has a description, a canonical URL, OpenGraph and Twitter tags, and a 1200x630 card at `public/og.png`. The card pairs the wordmark with the pulse-line mark from the favicon, in the same green and gold. The change is on `staging` and still needs promoting to `main`.
+
+## 2026-10-27: Check both TypeScript projects and lockfiles in CI #ci #decision
+
+CI now runs the root TypeScript check and both server compiler checks. It also audits the root and server lockfiles. This follows the repository's TypeScript 6/7 bridge and keeps dependency checks scoped to each package.
+
+## 2026-10-26: Build container images in pull requests #ci #decision
+
+The main ruleset required both platform image builds and the multi-arch
+manifest, but the Deploy workflow created those checks only after a push to
+main. Dependabot PRs therefore waited on checks that never ran. Added PR
+checks that build both platforms without logging in to GHCR or pushing images.
+GitHub marks the manifest check as successful when skipped, so manifest
+publication and the VM deploy stay limited to main pushes.
+
+## 2026-10-26: Restored production API after disk exhaustion #incident
+
+The VM reboot stopped the existing containers, then
+`/var/lib/medcore/up.sh` failed to pull the new `main` image because `/var` had
+only 4.9 MB free on its 5.7 GB filesystem. Docker overlay layers used 4.1 GB,
+`/var/log/journal` occupied 1.5 GB by `du`, and the separate data disk was 1%
+used. Docker reported 3.746 GB reclaimable across 66 images, including 62
+dangling images.
+
+Pruned dangling images only, keeping tagged images in place. Docker reclaimed
+3.081 GB and `/var` had 3.4 GB free. No journal files were removed. The
+[recovery deploy](https://github.com/Builder106/med-core/actions/runs/40364453753)
+built both architectures for `7313ccd5fe77ad320d1d5eb093c09acce7366373`, reset
+the VM, and passed the health gate. A public `/api/health` request returned
+`{"ok":true}`.
+
+At the time, the health response reported `openai:false` because the route
+checked `OPENAI_API_KEY`; that flag did not indicate API availability.
+
+## 2026-10-26: Use Gemini for voice transcription #decision
+
+The source keeps Groq as the primary provider for `/api/transcribe` when
+`GROQ_API_KEY` is set. Gemini replaces OpenAI as the fallback when Groq is
+unset, and the mock transcript remains the final fallback. AI summaries and
+risk flags continue to use `OPENROUTER_API_KEY`. Production has Groq set and
+Gemini unset, so this preserves its current transcription provider.
+
+## 2026-10-23: Typecheck the frontend in CI #ci #decision
+
+CI now runs the frontend's strict TypeScript check. Typed ESLint flags deprecated APIs in both projects, rejects explicit `any`, and limits explicit `unknown` in production source.
+
+## 2026-10-19: Merge the README flow figures into one guard #decision
+
+The four sequence figures (chart, summary, interaction check, outcome) used the cream template and spent most of their space on plain request and response pairs. The chart and summary flows are now two sentences, and one figure shows the part worth drawing: a critical interaction blocks the save with 409, 400, or 403 until the doctor acknowledges it with a valid PIN, as `routes/prescriptions.ts` does it.
+
 ## 2026-10-13: Redrew the README flow #decision
 
 The README's 26-message sequence is split into chart, AI summary, interaction check, and prescription outcome panels. The two duplicated save and 201-return messages from the original critical and safe branches are merged into a common accepted path. The critical 409 and PIN retry remain inside an optional fragment; the text names the noncritical path, session audit, AI risk flags, and final chart update.
@@ -187,3 +253,7 @@ Don't worry about polish. The point is the raw material; the polished retrospect
 ## 2026-09-17 - Any/Unknown remediation baseline `#fix`
 
 Aligned the root flat-config packages at ESLint 9, added separate root and server typecheck scripts/configuration, enabled `no-explicit-any`, and added typed frontend/server test helpers without changing runtime behavior. The no-`skipLibCheck` baseline is currently blocked by missing direct Node and React DOM declaration packages plus pre-existing calendar, chart, resizable-panel, Vite, and React Router declaration incompatibilities; these are dependency-baseline issues, not Any/Unknown remediation changes.
+
+## 2026-10-28 - Audit gate and unused UI wrappers `#fix` `#decision`
+
+The new high-severity audit steps failed on transitive advisories (fast-uri, zod, serialize-javascript, brace-expansion, body-parser), and they hid the frontend typecheck step, which had never run in CI. Refreshed both lockfiles in range and removed the calendar, chart, and resizable shadcn wrappers with their react-day-picker and react-resizable-panels dependencies, since nothing imported them and they targeted old major APIs. recharts stays because two pages import it directly. Re-add them with the shadcn CLI if a feature needs them. Vite config now imports defineConfig from vitest/config.

@@ -3,12 +3,20 @@ name: CI
 on:
   push:
     branches: [main, staging]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.markdownlint*'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.markdownlint*'
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -61,10 +69,18 @@ jobs:
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm --prefix server ci
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
+      - name: Audit server dependencies
+        run: npm --prefix server audit --audit-level=high
       - name: Open-source license compliance scan (frontend)
         run: npx license-checker --summary --production
+      - name: Typecheck frontend
+        run: npm run typecheck
       - name: Typecheck server
         run: npm --prefix server run typecheck
+      - name: Typecheck server with TypeScript 6
+        run: npm --prefix server run typecheck:ts6
 
   lint-server:
     name: Lint (server)
@@ -148,10 +164,26 @@ jobs:
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm --prefix server ci
-      - name: Install Playwright browsers
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Playwright Chromium + system deps
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright system deps only (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: Run E2E suite
         run: npm run e2e
+      - name: Run automated accessibility audit
+        run: npm run test:accessibility
       - name: Upload Playwright artifacts on failure
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -160,12 +192,23 @@ jobs:
           path: |
             test-results/
             playwright-report/
+            audit-output/
           retention-days: 7
           if-no-files-found: ignore
 
+  matrix-evidence:
+    name: Accessibility matrix evidence
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run verify:a11y-matrix -- --mode=pr
+
   deploy:
     name: Trigger Vercel Deployment
-    needs: [secrets, lint, format, typecheck, lint-server, format-server, test, e2e]
+    needs: [secrets, lint, format, typecheck, lint-server, format-server, test, e2e, matrix-evidence]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-24.04
     steps:

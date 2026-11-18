@@ -14,7 +14,11 @@
 [![FHIR](https://img.shields.io/badge/FHIR-R4-orange.svg)](server/src/lib/fhir-mappers.ts)
 [![Yale AIS](https://img.shields.io/badge/Yale%20AIS%20IV-Winner-DAB776.svg)](https://www.yaleafricainnovation.org/)
 
-MedCore is a centralised digital health records platform for African healthcare providers — a **Vite + React PWA**front-end with a**Node + Express + SQLite (libSQL)** API. It implements the [PRD's eight features](docs/PRD.md) end-to-end with FHIR-shaped resources, RBAC-gated access, and an AI assist layer that summarises patient context and surfaces risk flags. Every external integration (Daily.co, OpenAI Whisper, Africa's Talking, OpenFDA, Web Push) ships with a working mock so the demo runs offline.
+MedCore is a centralised digital health records platform for African healthcare providers. The Vite + React PWA connects to a Node + Express + SQLite (libSQL) API. It implements the [PRD's eight features](docs/PRD.md) with FHIR-shaped resources, RBAC-gated access, and an AI assist layer that summarises patient context and surfaces risk flags. Groq and Gemini provide voice transcription when configured; integration fallbacks support development and demos without some service credentials. The service worker caches the app shell and other non-API GET responses, but that does not establish that API-backed workflows work offline.
+
+<p align="center">
+  <img src="assets/screenshot.png" alt="The MedCore doctor workspace dashboard for Dr. Wanjiku Njeri. A sidebar lists the clinical tools. The main area has patient lookup, an appointment queue, a unified timeline, an AI advisory panel, a referral tracker and a safety checklist." width="880">
+</p>
 
 ## 🏆 Recognition
 
@@ -58,27 +62,18 @@ PINs are configurable in `server/.env`(see`server/.env.example`). For production
 
 ## How it works
 
-![Doctor opening a patient chart through the PWA, API, and SQLite](assets/diagrams/patient-chart.png)
+The doctor opens a chart through a session-guarded API call, and SQLite returns the patient's medications, labs, and encounters. An optional summary request (`POST /api/ai/summarize`) sends that context to the AI layer and returns a summary with risk flags.
 
-<details>
-<summary>AI summary request</summary>
+A new prescription is checked against every active one before it is saved. A critical interaction stops the save unless the doctor acknowledges it and enters their PIN:
 
-![Doctor requesting an AI summary with patient context and risk flags](assets/diagrams/ai-summary.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/prescription-guard-dark.png">
+  <img src="assets/diagrams/prescription-guard.png" alt="A new prescription is checked against each active drug through OpenFDA, RxNorm, or a fallback. A critical interaction blocks the save with 409 if it is not acknowledged, or 400 or 403 if the PIN is missing or wrong. Otherwise the API saves the prescription, records the interaction events, and returns 201." width="582">
+</picture>
 
-</details>
+[Edit the diagram](assets/diagrams/prescription-guard.html).
 
-<details>
-<summary>Prescription interaction check</summary>
-
-![Prescription interaction check through the PWA, API, and OpenFDA](assets/diagrams/prescription-check.png)
-
-</details>
-
-![Critical prescription override and accepted prescription save](assets/diagrams/prescription-outcome.png)
-
-The doctor opens a chart through a session-guarded API call; SQLite returns patient, medication, lab, and encounter data. An optional summary request sends patient context to the AI layer and returns a summary with risk flags. For a prescription, OpenFDA returns a critical, warning, or no-interaction result. A critical result without acknowledgement returns 409 and asks for a PIN; an acknowledged or noncritical request is written with an audit record and returns 201, then the chart updates. Edit the [chart](assets/diagrams/patient-chart.html), [summary](assets/diagrams/ai-summary.html), [interaction check](assets/diagrams/prescription-check.html), or [outcome](assets/diagrams/prescription-outcome.html) diagram.
-
-All external integrations fall back to mocks when API keys are absent, so the canonical journey above works offline.
+Several integrations have fallbacks when API keys are absent. The video fallback uses a public Jitsi room and still needs network access. The service worker does not cache `/api/` requests or queue writes, so do not assume the complete journey works offline.
 
 ## Demo recordings
 
@@ -160,7 +155,8 @@ Copy `server/.env.example`to`server/.env` and fill in only the integrations you 
 | Variable | Purpose | Fallback when empty |
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | AI summaries and risk flags | Returns a deterministic mock summary |
-| `GROQ_API_KEY`/`OPENAI_API_KEY` | Whisper transcription (F2) | Returns realistic mock transcripts |
+| `GROQ_API_KEY` | Primary voice transcription | Uses Gemini if unset, then a mock transcript |
+| `GEMINI_API_KEY` | Voice transcription fallback when Groq is unset | Uses a mock transcript if unset |
 | `DAILY_API_KEY`/`DAILY_DOMAIN` | Video rooms (F3) | Falls back to a public Jitsi room |
 | `AT_API_KEY` | SMS send (F4 & F5) | Logs to a mock outbox |
 | `WEB_PUSH_PUBLIC_KEY`/`WEB_PUSH_PRIVATE_KEY` | Push reminders (F5) | In-memory fake send |
