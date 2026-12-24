@@ -36,6 +36,9 @@
   --sidebar-accent: #2f6b4f;
   --sidebar-border: #34674f;
   --sidebar-ring: #dab776;
+  --ink: #283593;
+  --rule: #d6dde8;
+  --chart-band: #f2c230;
 }
 
 @theme inline {
@@ -76,6 +79,9 @@
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-ink: var(--ink);
+  --color-rule: var(--rule);
+  --color-chart-band: var(--chart-band);
 }
 
 @layer base {
@@ -186,4 +192,15 @@
     transition: none !important;
     transform: none !important;
   }
+}
+
+/* Ruled booklet lines: one rule under each 1.75rem line box, so text must use leading-7. */
+.ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(1.75rem - 1px),
+    var(--rule) calc(1.75rem - 1px),
+    var(--rule) 1.75rem
+  );
 }
